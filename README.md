@@ -1,5 +1,8 @@
 # skydive-cli
 
+[![CI](https://github.com/wangyuxinwhy/skydive-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/wangyuxinwhy/skydive-cli/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 > Unofficial macOS CLI adapter for invoking OpenAI Skydive Computer Use from the command line and AI coding agents.
 
 Pass any natural-language task to Skydive, let it operate your Mac directly, track its native task lifecycle, and receive its natural-language reply on `stdout`.
