@@ -29,6 +29,21 @@ skydive 'Open Calculator and compute 48 × 73.'
 
 ## Installation
 
+### Homebrew (recommended)
+
+```sh
+brew install wangyuxinwhy/tap/skydive
+```
+
+Or tap first:
+
+```sh
+brew tap wangyuxinwhy/tap
+brew install skydive
+```
+
+### From source
+
 ```sh
 git clone https://github.com/wangyuxinwhy/skydive-cli.git
 cd skydive-cli
