@@ -11,10 +11,10 @@ skydive 'Open Calculator and compute 48 × 73.'
 ## Features
 
 - **Zero external dependencies**: Single native macOS Swift binary linked only against system frameworks (`Cocoa`, `ApplicationServices`, `SQLite3`).
-- **Safe submission**: Protects existing drafts, preserves clipboard contents across paste, verifies exact input match before posting HID `Return`, and guards concurrent calls with a file lock.
-- **Native lifecycle tracking**: Reads Skydive's local SQLite task store (`mode=ro`) to detect active tasks, confirm acceptance, and observe completion without guessing.
-- **Dual execution modes**: Default mode collects Skydive's free-form natural-language reply via a minimal non-activating HUD panel; `--no-reply` runs headlessly and waits for native task completion.
-- **Agent- & human-friendly I/O**: Clean modern terminal output (colors, status view, Braille spinner on `stderr` in TTY, respecting `NO_COLOR`), while keeping `stdout` strictly pure for scripting and agent consumption.
+- **Safe submission**: Protects existing drafts, preserves clipboard contents across paste (checking `NSPasteboard.changeCount` before restoring), verifies exact input match before posting HID `Return`, cleans up exact inserted text on focus loss, and guards concurrent calls with a file lock.
+- **Native lifecycle tracking**: Reads Skydive's local SQLite task store (`mode=ro`) on a background queue to detect active tasks, match the submitted task by exact request / correlation token, and observe completion without blocking UI events.
+- **Dual execution modes**: Default mode collects Skydive's free-form natural-language reply via a minimal non-activating HUD panel; `--no-reply` runs without a reply panel and waits for native task completion (a live macOS desktop session is still required).
+- **Agent- & human-friendly I/O**: Clean modern terminal output (colors, partial-fault-tolerant `status` diagnostics, Braille spinner on `stderr` in TTY, respecting `NO_COLOR` / `TERM=dumb`, cooperative `SIGINT`/`SIGTERM` cleanup), while keeping `stdout` strictly pure for scripting and agent consumption.
 
 ## Requirements
 
@@ -64,10 +64,10 @@ skydive --version                  print version
 
 | Flag | Description |
 | --- | --- |
-| `--timeout <sec>` | Wait limit in seconds (default `120`, range `1–1800`; alias `--wait`) |
-| `--no-reply` | Pure execution mode: no reply panel, wait for native task completion |
+| `--timeout <sec>` | Wait limit after submission in seconds (default `120`, range `1–1800`; alias `--wait`) |
+| `--no-reply` | Run without reply panel and wait for native task completion |
 | `--verbose` | Print lifecycle details to `stderr` |
-| `--allow-active` | Allow sending while another task or voice session is active |
+| `--allow-active` | Allow sending while another native task is active or voice mode is listening |
 | `-V, --version` | Print version |
 | `-h, --help` | Print help |
 
@@ -83,8 +83,8 @@ printf '%s' "$task" | skydive --timeout 180 -
 ## Agent & Script Contract
 
 - **`stdout`** prints only Skydive's natural-language reply (empty with `--no-reply`, no JSON wrapper, no ANSI codes).
-- **`stderr`** carries interactive spinners (TTY only), `--verbose` notes, and formatted errors. Respects `NO_COLOR` and `CLICOLOR_FORCE`.
-- Use `--` or stdin (`-`) when passing arbitrary dynamic task text:
+- **`stderr`** carries interactive spinners (TTY only), `--verbose` lifecycle notes, and structured errors (`error[<code>]: <message>` + optional `hint:`). Respects `NO_COLOR`, `CLICOLOR_FORCE`, and `TERM=dumb`.
+- Use `--` (note: `-- -` passes a literal `"-"`) or stdin (`-`, bounded to 65,536 bytes) when passing dynamic task text:
 
 ```sh
 if reply=$(printf '%s' "$task" | skydive --timeout 180 -); then
@@ -104,16 +104,22 @@ fi
 | `1` | Preflight blocked or submission failed (not running, draft present, active task, permissions) |
 | `2` | Invalid arguments or task input |
 | `3` | Submitted, but timed out, cancelled, unaccepted, or finished without reply |
+| `130` | Interrupted by signal (`SIGINT` / `SIGTERM`) |
 
-## How It Works
+## Architecture
 
-1. **Submission (`Launcher.swift`)**: Locates `Skydive Launcher` via macOS Accessibility, verifies the input is empty and focused, backs up all pasteboard items/types, pastes via HID `Cmd+V`, checks byte-exact equality, immediately restores the clipboard, and posts HID `Return`. If focus changes before `Return`, exact inserted text is cleaned up automatically.
-2. **Lifecycle tracking (`TaskStore.swift`)**: Opens Skydive's local SQLite store (`~/Library/Application Support/com.openai.sky.dive/Tasks/*/primary.sqlite3`) strictly read-only (`mode=ro`) to check whether any task is active, match the newly created `typed` task, and detect when it reaches `state = done`. Gracefully degrades if the store is unavailable.
-3. **Reply channel (`Reply.swift`)**: Because Skydive delivers answers via speech and stores history ciphertexts locally, default mode opens a small non-activating HUD panel (`Skydive Reply`) on Skydive's display and closes it as soon as Skydive clicks **Send**. If the native task finishes without a text reply after a short grace period, the CLI exits early with code `3`.
+- `Errors.swift`: Typed domain errors (`SkydiveError`) unifying stable codes, exit codes, messages, and hints.
+- `Models.swift`: Pure domain snapshots (`EditorState`, `VoiceState`, `NativeTaskState`), CLI parser, text normalizer, timing configs, and service protocols (`TaskSubmitter`, `TaskTracker`, `ReplyChannel`, `ProgressReporter`).
+- `Launcher.swift`: macOS Accessibility layer (`MacLauncherUI`), `changeCount`-guarded `TemporaryPasteboard`, and `AXTaskSubmitter`.
+- `TaskStore.swift`: Strict read-only SQLite reader (`SQLiteTaskStore`) for `~/Library/Application Support/com.openai.sky.dive/Tasks/*/primary.sqlite3`.
+- `Reply.swift`: Multi-display non-activating HUD panel (`ReplyPanel` + `ReplyPanelChannel`) with `⌘↩` shortcut and IME-safe submission.
+- `Coordinator.swift`: Explicit lifecycle coordination (`AskCoordinator`), strict `TaskMatcher`, background DB polling, and cooperative signal cancellation.
+- `UI.swift`: Terminal styling, Braille spinner, partial-fault-tolerant `status` rendering, and help/error formatting.
+- `main.swift`: Entry point, bounded `stdin` reader, file locking, and dependency wiring.
 
 ## Testing
 
-Offline unit tests mock the Accessibility launcher, SQLite task store, and reply channel without activating apps, touching the clipboard, or showing windows:
+Offline unit tests inject a deterministic `TestClock` and mock the launcher, task store, and reply channel without activating apps, touching the clipboard, or showing windows:
 
 ```sh
 make test

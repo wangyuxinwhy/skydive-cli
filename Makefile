@@ -1,7 +1,7 @@
 SWIFTC ?= swiftc
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
-SOURCES := UI.swift TaskStore.swift Launcher.swift Reply.swift main.swift
+SOURCES := Errors.swift Models.swift UI.swift TaskStore.swift Launcher.swift Reply.swift Coordinator.swift main.swift
 FLAGS := -warnings-as-errors -lsqlite3
 
 .PHONY: all build test install uninstall clean
