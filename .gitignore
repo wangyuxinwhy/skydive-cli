@@ -1,0 +1,10 @@
+# Build & test artifacts
+/skydive
+/.skydive-tests
+/.build*
+/.test*
+/.e2e*
+
+# Local scripts & macOS metadata
+*.scpt
+.DS_Store
